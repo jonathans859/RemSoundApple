@@ -1,16 +1,14 @@
 import SwiftUI
 
 /// Modal "About" panel reached from the About button in the top-right of the main view.
-/// States what the app is, shows its version, and links to the app's website, then the other
-/// versions — the official Windows app and Andre Louis's full Mac port (the home for what we
-/// leave out for simplicity). VoiceOver-first, like the rest of the UI.
+/// States what the app is, shows its version, and links to the app's website and the
+/// official Windows app. Andre Louis's full Mac port is linked from the website and the
+/// README only, never from the app (user, 2026-10-24). VoiceOver-first, like the rest of the UI.
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let websiteURL = URL(string: "https://jonathan859.com/apps/remsoundapple")!
     private let windowsRepoURL = URL(string: "https://github.com/Ednunp/RemSound")!
-    /// The full Mac port — where we send people for the features this app leaves out.
-    private let fullMacRepoURL = URL(string: "https://github.com/OnjLouis/RemSound-Mac")!
 
     var body: some View {
         NavigationStack {
@@ -33,11 +31,11 @@ struct AboutView: View {
 
                 Section {
                     Link(destination: websiteURL) {
-                        linkLabel(title: "Website",
+                        linkLabel(title: "RemSound for Apple website",
                                   detail: "jonathan859.com/apps/remsoundapple",
                                   systemImage: "globe")
                     }
-                    .accessibilityLabel("RemSound website")
+                    .accessibilityLabel("RemSound for Apple website")
                 }
 
                 Section {
@@ -47,13 +45,6 @@ struct AboutView: View {
                                   systemImage: "pc")
                     }
                     .accessibilityLabel("Official RemSound for Windows source code on GitHub")
-
-                    Link(destination: fullMacRepoURL) {
-                        linkLabel(title: "RemSound for Mac by Andre Louis",
-                                  detail: "Recording, DAW plugins, metronome, system audio",
-                                  systemImage: "desktopcomputer")
-                    }
-                    .accessibilityLabel("RemSound for Mac by Andre Louis on GitHub: recording, DAW plugins, metronome and system audio")
                 } header: {
                     Text("Other versions")
                 }
