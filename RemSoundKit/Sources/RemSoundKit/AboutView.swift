@@ -1,13 +1,13 @@
 import SwiftUI
 
 /// Modal "About" panel reached from the About button in the top-right of the main view.
-/// States what the app is, shows its version, and links to the source repositories —
-/// this Apple port, the official Windows app, and Andre Louis's full Mac port (the home for
-/// what we leave out for simplicity). VoiceOver-first, like the rest of the UI.
+/// States what the app is, shows its version, and links to the app's website, then the other
+/// versions — the official Windows app and Andre Louis's full Mac port (the home for what we
+/// leave out for simplicity). VoiceOver-first, like the rest of the UI.
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
 
-    private let appRepoURL = URL(string: "https://github.com/jonathans859/RemSoundApple")!
+    private let websiteURL = URL(string: "https://jonathan859.com/apps/remsoundapple")!
     private let windowsRepoURL = URL(string: "https://github.com/Ednunp/RemSound")!
     /// The full Mac port — where we send people for the features this app leaves out.
     private let fullMacRepoURL = URL(string: "https://github.com/OnjLouis/RemSound-Mac")!
@@ -32,13 +32,15 @@ struct AboutView: View {
                 }
 
                 Section {
-                    Link(destination: appRepoURL) {
-                        linkLabel(title: "RemSound for Apple",
-                                  detail: "jonathans859/RemSoundApple",
-                                  systemImage: "applelogo")
+                    Link(destination: websiteURL) {
+                        linkLabel(title: "Website",
+                                  detail: "jonathan859.com/apps/remsoundapple",
+                                  systemImage: "globe")
                     }
-                    .accessibilityLabel("RemSound for Apple source code on GitHub")
+                    .accessibilityLabel("RemSound website")
+                }
 
+                Section {
                     Link(destination: windowsRepoURL) {
                         linkLabel(title: "RemSound for Windows",
                                   detail: "Ednunp/RemSound — the official app",
@@ -53,7 +55,7 @@ struct AboutView: View {
                     }
                     .accessibilityLabel("RemSound for Mac by Andre Louis on GitHub: recording, DAW plugins, metronome and system audio")
                 } header: {
-                    Text("Source code")
+                    Text("Other versions")
                 }
             }
             .formStyle(.grouped)
