@@ -80,8 +80,11 @@ Local Network permission on first launch; say yes.
 
 ## Not supported, on purpose
 
-* **Windows-only features**: ASIO lanes, the DAW plugin, recording, the metronome,
-  Jamulus-style frames, and hearing yourself through a server.
+* **Studio features**: ASIO lanes, the DAW plugin, recording, the metronome,
+  Jamulus-style frames, and hearing yourself through a server. On a Mac,
+  [RemSound for Mac](https://github.com/OnjLouis/RemSound-Mac) by Andre Louis has these
+  (AU/VST3/CLAP plugins, recording, metronome, system-audio capture, per-peer pan and EQ);
+  it speaks the same protocol, so it works alongside this app.
 * **Remote volume control** packets from peers are ignored.
 * **Clock drift** between sender and receiver is bounded by buffer trimming rather than the
   Windows drift resampler; non-48 kHz PCM senders are resampled linearly. Both are upgrade

@@ -1,13 +1,16 @@
 import SwiftUI
 
 /// Modal "About" panel reached from the About button in the top-right of the main view.
-/// States what the app is, shows its version, and links to the two source repositories —
-/// this Apple port and the official Windows app. VoiceOver-first, like the rest of the UI.
+/// States what the app is, shows its version, and links to the source repositories —
+/// this Apple port, the official Windows app, and Andre Louis's full Mac port (the home for
+/// what we leave out for simplicity). VoiceOver-first, like the rest of the UI.
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let appRepoURL = URL(string: "https://github.com/jonathans859/RemSoundApple")!
     private let windowsRepoURL = URL(string: "https://github.com/Ednunp/RemSound")!
+    /// The full Mac port — where we send people for the features this app leaves out.
+    private let fullMacRepoURL = URL(string: "https://github.com/OnjLouis/RemSound-Mac")!
 
     var body: some View {
         NavigationStack {
@@ -42,6 +45,13 @@ struct AboutView: View {
                                   systemImage: "pc")
                     }
                     .accessibilityLabel("Official RemSound for Windows source code on GitHub")
+
+                    Link(destination: fullMacRepoURL) {
+                        linkLabel(title: "RemSound for Mac by Andre Louis",
+                                  detail: "Recording, DAW plugins, metronome, system audio",
+                                  systemImage: "desktopcomputer")
+                    }
+                    .accessibilityLabel("RemSound for Mac by Andre Louis on GitHub: recording, DAW plugins, metronome and system audio")
                 } header: {
                     Text("Source code")
                 }

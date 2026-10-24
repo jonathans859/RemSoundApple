@@ -659,8 +659,10 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   VoiceOver actions, no swipe — pitfall 14; the drift-checked `controller.appliedProfile` drives a "Currently applied" row
   marker and the tab bar item's accessibility value — marker only while the live config
   exactly matches the snapshot); a persistent
-  top-right About button opens `AboutView.swift`, which links to this repo and the
-  official Windows repo), `Settings.swift` (UserDefaults + Keychain).
+  top-right About button opens `AboutView.swift`, which links to this repo, the
+  official Windows repo, and Andre Louis's full Mac port (OnjLouis/RemSound-Mac — where
+  we point people for recording / DAW plugins / metronome / system audio instead of adding
+  them here)), `Settings.swift` (UserDefaults + Keychain).
 - `Apps/iOS`, `Apps/macOS`: thin entry points. iOS has the `audio` background mode; macOS
   is a `MenuBarExtra` (LSUIElement) whose **label view's `.task`** is the launch hook. The
   status item is a real menu — Show RemSound (W), Enable sending (S), Enable receiving (R),
