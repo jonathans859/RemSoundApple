@@ -908,8 +908,11 @@ public final class ReceiverController {
             lastError = "Could not start: \(error.localizedDescription)"
             engine.stop()
             statusSummary = "Stopped — \(lastError!)"
+            eventLog.event("start failed: \(error.localizedDescription)")
+            startFailed = true
             return
         }
+        startFailed = false
         heartbeat.start()
         discovery.start(displayName: Self.deviceName(), audioPort: settings.listenPort)
         discovery.setCapabilities(canSend: sendEnabled, canReceive: receiveEnabled)
@@ -1902,6 +1905,9 @@ public final class ReceiverController {
     /// label shows no controller state, so window-closed correctly means "not visible". While
     /// invisible the 1 Hz tick runs only its functional half; on becoming visible we run one
     /// immediate full refresh so the UI is never stale.
+    /// The last `start()` threw; the next foreground tries again.
+    private var startFailed = false
+
     public func setUIVisible(_ visible: Bool) {
 #if os(iOS)
         // The notification permission prompt only shows to a foreground app, and the first
@@ -1912,6 +1918,10 @@ public final class ReceiverController {
         guard uiVisible != visible else { return }
         uiVisible = visible
         if visible {
+            // A start that failed (typically: the audio session could not activate during a
+            // call at launch) used to leave the app stopped until Receive was toggled, which
+            // nothing on screen suggested. Coming back to the app is the natural retry.
+            if startFailed { start() }
             // iOS will not start capture from the background, so a recovery that failed
             // there gets its retry here.
             recoverCapture()
