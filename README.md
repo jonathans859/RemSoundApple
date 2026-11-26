@@ -4,7 +4,7 @@
 > Opus 5.5). Any usage is at your own risk and nothing can be guaranteed. Pull requests and
 > issues are welcome.
 
-A native companion to [RemSound](https://github.com/Ednunp/RemSound) for iPhone, iPad and
+A native companion to [RemSound](https://github.com/Ednunp/RemSound) for iPhone and
 Mac: hear what RemSound computers are sending, and send your own microphone back. Built
 VoiceOver-first, with low-latency playback and the same end-to-end encryption as the
 Windows app.
