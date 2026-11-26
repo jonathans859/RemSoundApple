@@ -2189,20 +2189,12 @@ public final class ReceiverController {
     }
 
     private func updateSendStatus() {
-        let text: String
-        if !sendEnabled {
-            text = ""
-        } else if password.isEmpty {
-            text = "Set a password to send."
-        } else if captureRetryPending || (microphone.isRunning && !microphone.isCapturing) {
-            text = "Microphone interrupted."
-        } else if sendTargetCount == 0 {
-            text = "No peers connected."
-        } else {
-            // Kept to one short line (user, 2026-10-09); the capture cadence and dropped
-            // frames it used to carry are in Diagnostics.
-            text = "Sending to \(sendTargetCount) peer\(sendTargetCount == 1 ? "" : "s") (\(sendCodec.displayName))"
-        }
+        let text = SendStatus.text(SendStatus.Inputs(
+            sendEnabled: sendEnabled,
+            hasPassword: !password.isEmpty,
+            captureInterrupted: captureRetryPending || (microphone.isRunning && !microphone.isCapturing),
+            targetCount: sendTargetCount,
+            codecName: sendCodec.displayName))
         if text != sendStatus { sendStatus = text }
     }
 
