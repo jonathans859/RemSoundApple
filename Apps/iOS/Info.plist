@@ -37,7 +37,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>RemSound finds RemSound senders on your network and receives their audio over the local network.</string>
+	<string>RemSound finds other RemSound devices on your network, plays the audio they send, and sends your microphone to the ones you select.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>RemSound streams your microphone, encrypted, to the computers you select — only while “Send microphone” is on.</string>
 	<key>UIBackgroundModes</key>
