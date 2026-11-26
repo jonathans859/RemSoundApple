@@ -109,11 +109,18 @@ public final class ProfileStore {
     private let settings: ReceiverSettings
     /// nil in tests that do not exercise sync, and on a device with sync switched off.
     private let syncStore: ProfileSyncStore?
+    /// The real Keychain in the app; an in-memory store in CI (`ProfilePasswordTests`).
+    private let passwords: KeychainFlavours
 
-    public init(defaults: UserDefaults = .standard, syncStore: ProfileSyncStore? = nil) {
+    public convenience init(defaults: UserDefaults = .standard, syncStore: ProfileSyncStore? = nil) {
+        self.init(defaults: defaults, syncStore: syncStore, passwords: Keychain.system)
+    }
+
+    init(defaults: UserDefaults, syncStore: ProfileSyncStore?, passwords: KeychainFlavours) {
         self.defaults = defaults
         self.settings = ReceiverSettings(defaults: defaults)
         self.syncStore = syncStore
+        self.passwords = passwords
     }
 
     /// The mirror to write to, or nil when the user has sync switched off.
@@ -137,7 +144,7 @@ public final class ProfileStore {
     }
 
     public func password(forProfile id: UUID) -> String {
-        Keychain.read(account: Self.passwordAccount(id))
+        passwords.read(account: Self.passwordAccount(id))
     }
 
     /// While sync is on the item is written to the synchronizable keychain, so it reaches
@@ -146,14 +153,14 @@ public final class ProfileStore {
     /// *remove* one, or a device that has not received the password yet would delete it
     /// for every other device (see `Keychain.delete`). Removal is `removePassword`.
     public func setPassword(_ password: String, forProfile id: UUID) {
-        Keychain.write(password, account: Self.passwordAccount(id),
+        passwords.write(password, account: Self.passwordAccount(id),
                        synchronizable: settings.iCloudProfileSyncEnabled)
     }
 
     /// Drop a profile's password everywhere — the deletion travels through iCloud Keychain,
     /// so this belongs to the delete path alone.
     public func removePassword(forProfile id: UUID) {
-        Keychain.delete(account: Self.passwordAccount(id))
+        passwords.delete(account: Self.passwordAccount(id))
     }
 
     private static func passwordAccount(_ id: UUID) -> String {
@@ -202,7 +209,7 @@ public final class ProfileStore {
                                        syncedIds: settings.syncedProfileIds,
                                        inferDeletions: change != .initialSync)
         for id in result.deleted {
-            Keychain.deleteLocal(account: Self.passwordAccount(id))
+            passwords.deleteLocal(account: Self.passwordAccount(id))
         }
         if !result.toPush.isEmpty {
             ProfileSync.push(result.toPush, to: store)
@@ -230,7 +237,7 @@ public final class ProfileStore {
         guard enabled != settings.iCloudProfileSyncEnabled else { return }
         settings.iCloudProfileSyncEnabled = enabled
         for profile in profiles {
-            Keychain.setSynchronizable(enabled, account: Self.passwordAccount(profile.id))
+            passwords.setSynchronizable(enabled, account: Self.passwordAccount(profile.id))
         }
         if enabled {
             guard let store = syncStore else { return }

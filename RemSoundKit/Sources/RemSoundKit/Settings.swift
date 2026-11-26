@@ -370,7 +370,7 @@ struct KeychainDeviceOnlyStore: DeviceOnlyStore {
 /// it deliberately does NOT remove anything (issue #4: a device whose live password was
 /// blank could wipe a profile's password for every other device just by saving).
 enum Keychain {
-    private static let service = "com.jonathan859.remsound"
+    fileprivate static let service = "com.jonathan859.remsound"
 
     /// A this-device-only item: `…ThisDeviceOnly` accessibility, never synchronizable, and in
     /// the data-protection keychain on macOS too — the legacy file keychain ignores the
@@ -410,8 +410,97 @@ enum Keychain {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
+    /// The real store every `Keychain` call goes through.
+    static let system = SystemKeychain()
+
+    static func read(account: String) -> String { system.read(account: account) }
+
+    @discardableResult
+    static func write(_ value: String, account: String, synchronizable: Bool = false) -> Bool {
+        system.write(value, account: account, synchronizable: synchronizable)
+    }
+
+    static func delete(account: String) { system.delete(account: account) }
+
+    static func deleteLocal(account: String) { system.deleteLocal(account: account) }
+
+    static func setSynchronizable(_ on: Bool, account: String) {
+        system.setSynchronizable(on, account: account)
+    }
+}
+
+/// The keychain as the password rules see it: two flavours of one item — device-local and
+/// synchronizable (iCloud Keychain) — each read, stored and removed on its own. The rules
+/// live in the extension below, on top of these three primitives, so CI can exercise them
+/// against an in-memory store (`ProfilePasswordTests`); issue #4 lived exactly here.
+protocol KeychainFlavours: AnyObject {
+    func value(account: String, synchronizable: Bool) -> String?
+    @discardableResult func store(_ value: String, account: String, synchronizable: Bool) -> Bool
+    func remove(account: String, synchronizable: Bool)
+}
+
+extension KeychainFlavours {
+    /// Reads an account regardless of which flavour holds it. Device-local **first**: after
+    /// the user switches sync off, this device's own copy is what it should run on, while
+    /// the shared item stays untouched for its other devices.
+    func read(account: String) -> String {
+        value(account: account, synchronizable: false)
+            ?? value(account: account, synchronizable: true)
+            ?? ""
+    }
+
+    /// Stores a value — including an empty one, which is a value like any other here.
+    /// Removing an item is `delete`, never a write. Returns whether the value is now stored.
+    @discardableResult
+    func write(_ value: String, account: String, synchronizable: Bool = false) -> Bool {
+        store(value, account: account, synchronizable: synchronizable)
+    }
+
+    /// Remove an account's item in both flavours. The ONLY path that drops a
+    /// synchronizable item, because iCloud Keychain carries that deletion to every device
+    /// the user owns — so it must stay reachable exclusively from an explicit user
+    /// deletion (deleting a profile), never from a save, a settings toggle or a merge.
+    func delete(account: String) {
+        remove(account: account, synchronizable: true)
+        remove(account: account, synchronizable: false)
+    }
+
+    /// Remove only this device's own copy, never the synchronizable one. For a profile that
+    /// was deleted on ANOTHER device: that device already dropped the shared item, and a
+    /// merge reaching for it from here would let one misleading cloud view wipe a password
+    /// on every device.
+    func deleteLocal(account: String) {
+        remove(account: account, synchronizable: false)
+    }
+
+    /// Follow the profile-sync toggle with an account's value. A no-op when there is none.
+    ///
+    /// Switching sync **on** moves the value into the shared keychain and drops the local
+    /// copy, so the user's other devices stop seeing blanks. Switching it **off** copies
+    /// the value back to this device and deliberately leaves the shared item alone: opting
+    /// out means this device stops writing to the account, exactly as it does for the
+    /// profile JSON in the key-value store. Deleting the shared item instead — which is
+    /// what this did until issue #4 — silently blanked every profile password on the
+    /// user's other devices, unrecoverably (the re-enable path reads "" and no-ops).
+    func setSynchronizable(_ on: Bool, account: String) {
+        let current = read(account: account)
+        guard !current.isEmpty else { return }
+        // Write first, and drop the local copy only once the shared one is really there:
+        // deleting first lost the password outright whenever the write failed (signed out
+        // of iCloud Keychain, a locked keychain, no data-protection keychain access).
+        guard write(current, account: account, synchronizable: on), on else { return }
+        remove(account: account, synchronizable: false)
+    }
+}
+
+/// `KeychainFlavours` over the Security framework.
+final class SystemKeychain: KeychainFlavours, @unchecked Sendable {   // stateless
+    private static let service = Keychain.service
+
     /// The attributes identifying one item — one of the two flavours, never "either":
-    /// a lookup that spans both would leave it undefined which copy wins.
+    /// a lookup that spans both would leave it undefined which copy wins. (macOS keeps
+    /// device-local items in the legacy keychain and synchronizable ones in the
+    /// data-protection keychain, and no single query spans both.)
     private static func baseQuery(account: String, synchronizable: Bool) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -429,32 +518,19 @@ enum Keychain {
         return query
     }
 
-    /// Reads an account regardless of which keychain flavour holds it. macOS keeps
-    /// device-local items in the legacy keychain and synchronizable ones in the
-    /// data-protection keychain, and no single query spans both, so this tries each.
-    ///
-    /// Device-local **first**: after the user switches sync off, this device's own copy is
-    /// what it should run on, while the shared item stays untouched for its other devices.
-    static func read(account: String) -> String {
-        for synchronizable in [false, true] {
-            var query = baseQuery(account: account, synchronizable: synchronizable)
-            query[kSecReturnData as String] = true
-            query[kSecMatchLimit as String] = kSecMatchLimitOne
-            var item: CFTypeRef?
-            if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-               let data = item as? Data,
-               let value = String(data: data, encoding: .utf8) {
-                return value
-            }
-        }
-        return ""
+    func value(account: String, synchronizable: Bool) -> String? {
+        var query = Self.baseQuery(account: account, synchronizable: synchronizable)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
-    /// Stores a value — including an empty one, which is a value like any other here.
-    /// Removing an item is `delete`, never a write. Returns whether the value is now stored.
     @discardableResult
-    static func write(_ value: String, account: String, synchronizable: Bool = false) -> Bool {
-        let query = baseQuery(account: account, synchronizable: synchronizable)
+    func store(_ value: String, account: String, synchronizable: Bool) -> Bool {
+        let query = Self.baseQuery(account: account, synchronizable: synchronizable)
         let data = Data(value.utf8)
         let status = SecItemUpdate(
             query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -470,39 +546,7 @@ enum Keychain {
         return status == errSecSuccess
     }
 
-    /// Remove an account's item in both flavours. The ONLY path that drops a
-    /// synchronizable item, because iCloud Keychain carries that deletion to every device
-    /// the user owns — so it must stay reachable exclusively from an explicit user
-    /// deletion (deleting a profile), never from a save or a settings toggle.
-    static func delete(account: String) {
-        SecItemDelete(baseQuery(account: account, synchronizable: true) as CFDictionary)
-        SecItemDelete(baseQuery(account: account, synchronizable: false) as CFDictionary)
-    }
-
-    /// Remove only this device's own copy, never the synchronizable one. For a profile that
-    /// was deleted on ANOTHER device: that device already dropped the shared item, and a
-    /// merge reaching for it from here would let one misleading cloud view wipe a password
-    /// on every device.
-    static func deleteLocal(account: String) {
-        SecItemDelete(baseQuery(account: account, synchronizable: false) as CFDictionary)
-    }
-
-    /// Follow the profile-sync toggle with an account's value. A no-op when there is none.
-    ///
-    /// Switching sync **on** moves the value into the shared keychain and drops the local
-    /// copy, so the user's other devices stop seeing blanks. Switching it **off** copies
-    /// the value back to this device and deliberately leaves the shared item alone: opting
-    /// out means this device stops writing to the account, exactly as it does for the
-    /// profile JSON in the key-value store. Deleting the shared item instead — which is
-    /// what this did until issue #4 — silently blanked every profile password on the
-    /// user's other devices, unrecoverably (the re-enable path reads "" and no-ops).
-    static func setSynchronizable(_ on: Bool, account: String) {
-        let value = read(account: account)
-        guard !value.isEmpty else { return }
-        // Write first, and drop the local copy only once the shared one is really there:
-        // deleting first lost the password outright whenever the write failed (signed out
-        // of iCloud Keychain, a locked keychain, no data-protection keychain access).
-        guard write(value, account: account, synchronizable: on), on else { return }
-        SecItemDelete(baseQuery(account: account, synchronizable: false) as CFDictionary)
+    func remove(account: String, synchronizable: Bool) {
+        SecItemDelete(Self.baseQuery(account: account, synchronizable: synchronizable) as CFDictionary)
     }
 }
