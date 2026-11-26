@@ -437,6 +437,12 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   2026-07-12; do NOT reintroduce it. Send saved as on resumes at launch (consumed from
   `startupSendPending` at the END of the first `start()`, once the engines are up —
   flipping `sendEnabled` earlier re-enters `start()` from its didSet).
+  **Capture recovery** (review finding 2, 2026-11-26): an interruption stops the capture
+  engine too (separate `AVAudioEngine`), so `onPlaybackRecovered` and every foreground call
+  `recoverCapture` (`MicrophoneCapture.recoverIfStopped`, keyed on `isCapturing`). A failed
+  rebuild reports through `onCaptureFailed` — on screen it turns send off with `lastError`;
+  off screen it stays on with `captureRetryPending` (iOS won't start a mic in the background)
+  and the status reads "Microphone interrupted.". Unverified on hardware.
 - **Send and receive are independent** (Windows v5 parity, 2026-07-12): the socket,
   heartbeats, and discovery run for the app's lifetime (`controller.start()` at launch);
   "Receive audio" (`receiveEnabled`, persisted, default on) gates playback ONLY —

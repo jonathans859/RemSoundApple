@@ -46,8 +46,26 @@ public final class MicrophoneCapture {
     /// callers must refresh on this signal instead of polling `availableInputs()` on a
     /// timer — per-second hardware polling runs IPC alongside live playback.
     public var onInputsChanged: (() -> Void)?
+    /// A rebuild this object started on its own (route/format change, device swap,
+    /// `recoverIfStopped`) could not bring capture back. `isRunning` is false by then. The
+    /// caller decides what the user sees; swallowing it left the UI saying "Sending" while
+    /// nothing was captured.
+    public var onCaptureFailed: ((Error) -> Void)?
 
+    /// Capture was started and has not been stopped — NOT a promise that audio is flowing:
+    /// an interruption (a call, Siri, an alarm) stops the iOS engine underneath it. That is
+    /// `isCapturing`.
     public private(set) var isRunning = false
+
+    /// Capture is actually running. iOS reads the engine's own flag, which an interruption
+    /// clears without any notification of ours firing.
+    public var isCapturing: Bool {
+#if os(iOS)
+        isRunning && engine?.isRunning == true
+#else
+        isRunning
+#endif
+    }
 
     /// How long audio waits in the capture device before the first callback hands it to us,
     /// as the device itself reports it — 0 while nothing is open, or when the device will
@@ -264,9 +282,7 @@ public final class MicrophoneCapture {
         // converter and ring are sized to the old format — rebuild.
         unit.onDeviceChanged = { [weak self] in
             guard let self, self.isRunning else { return }
-            self.onDiagnostic?("microphone configuration changed — restarting capture")
-            self.stop()
-            try? self.start()
+            self.rebuild(reason: "microphone configuration changed")
         }
         do {
             try unit.start()
@@ -311,14 +327,35 @@ public final class MicrophoneCapture {
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
             guard let self, self.isRunning else { return }
-            self.onDiagnostic?("microphone configuration changed — restarting capture")
-            self.stop()
-            try? self.start()
+            self.rebuild(reason: "microphone configuration changed")
         }
 #endif
 
         onDiagnostic?("microphone capture started: \(Int(hwSampleRate)) Hz, "
             + "\(hwChannels) channel(s)")
+    }
+
+    /// Stop and start again, reporting a failed start through `onCaptureFailed`.
+    private func rebuild(reason: String) {
+        onDiagnostic?("\(reason) — restarting capture")
+        stop()
+        do {
+            try start()
+        } catch {
+            onDiagnostic?("microphone restart failed: \(error.localizedDescription)")
+            onCaptureFailed?(error)
+        }
+    }
+
+    /// Rebuild capture that an interruption stopped underneath us. AudioOutput restarts its
+    /// own engine when an interruption ends; this engine is separate and stays down unless
+    /// someone asks. Returns whether a rebuild was attempted (its failure goes to
+    /// `onCaptureFailed`). A no-op on macOS, which has no session interruptions.
+    @discardableResult
+    public func recoverIfStopped() -> Bool {
+        guard isRunning, !isCapturing else { return false }
+        rebuild(reason: "microphone capture was stopped by the system")
+        return true
     }
 
     public func stop() {

@@ -319,7 +319,11 @@ public final class ReceiverController {
             // Live switch: rebuild the capture graph on the new input.
             if microphone.isRunning {
                 microphone.stop()
-                try? microphone.start()
+                do {
+                    try microphone.start()
+                } catch {
+                    captureFailed(error)
+                }
             }
         }
     }
@@ -776,7 +780,15 @@ public final class ReceiverController {
         discovery.onDiagnostic = { [eventLog] message in eventLog.event(message) }
         remoteControls.onCommand = { [eventLog] name in eventLog.event("headset: \(name)") }
         output.onPlaybackRecovered = { [weak self] in
-            Task { @MainActor [weak self] in self?.reclaimTransportControls() }
+            Task { @MainActor [weak self] in
+                self?.reclaimTransportControls()
+                // The capture engine is a separate AVAudioEngine that the same interruption
+                // stopped; nothing else brings it back.
+                self?.recoverCapture()
+            }
+        }
+        microphone.onCaptureFailed = { [weak self] error in
+            Task { @MainActor [weak self] in self?.captureFailed(error) }
         }
 
         engine.onHeartbeatReceived = { [heartbeat] payload, remote in
@@ -1899,7 +1911,12 @@ public final class ReceiverController {
 #endif
         guard uiVisible != visible else { return }
         uiVisible = visible
-        if visible { refreshNow() }
+        if visible {
+            // iOS will not start capture from the background, so a recovery that failed
+            // there gets its retry here.
+            recoverCapture()
+            refreshNow()
+        }
     }
 
     // Every published property this tick touches is assigned only when its value actually
@@ -2055,7 +2072,49 @@ public final class ReceiverController {
         refreshNow()
     }
 
+    /// A capture restart failed off screen; the next foreground retries it.
+    private var captureRetryPending = false
+
+    /// Bring back capture an interruption stopped (see `MicrophoneCapture.recoverIfStopped`).
+    private func recoverCapture() {
+        guard sendEnabled else { return }
+        if captureRetryPending {
+            captureRetryPending = false
+            do {
+                try microphone.start()
+            } catch {
+                captureFailed(error)
+                return
+            }
+        } else if !microphone.recoverIfStopped() {
+            return
+        }
+        guard microphone.isCapturing else { return }
+        sendEngine.setCaptureLatencyMs(microphone.reportedInputLatencyMs)
+        eventLog.event("microphone: capture recovered after an interruption")
+        refreshNow()
+    }
+
+    /// Capture could not be (re)started behind the user's back. On screen, say so and turn
+    /// sending off, so the switch and the status line tell the truth. Off screen iOS refuses
+    /// to start a microphone at all, so the attempt is retried on the next foreground
+    /// instead — turning send off there would lose the user's choice to an iOS rule; the
+    /// status line says "Microphone interrupted." meanwhile.
+    private func captureFailed(_ error: Error) {
+        guard sendEnabled else { return }
+        eventLog.event("microphone: capture failed: \(error.localizedDescription)")
+        guard uiVisible else {
+            captureRetryPending = true
+            refreshNow()
+            return
+        }
+        sendEnabled = false
+        lastError = "Microphone sending stopped: \(error.localizedDescription)"
+        announce("Microphone sending stopped")
+    }
+
     private func stopSending() {
+        captureRetryPending = false
         let wasCapturing = microphone.isRunning
         microphone.stop()
         sendEngine.stop()
@@ -2119,6 +2178,8 @@ public final class ReceiverController {
             text = ""
         } else if password.isEmpty {
             text = "Set a password to send."
+        } else if captureRetryPending || (microphone.isRunning && !microphone.isCapturing) {
+            text = "Microphone interrupted."
         } else if sendTargetCount == 0 {
             text = "No peers connected."
         } else {
