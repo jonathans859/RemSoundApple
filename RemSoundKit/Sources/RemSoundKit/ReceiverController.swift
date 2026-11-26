@@ -496,10 +496,18 @@ public final class ReceiverController {
         }
     }
 
+    /// The "password has not reached this device" notice `applyProfile` showed, so a later
+    /// password change can take it down again.
+    private var missingProfilePasswordNotice: String?
+
     public var password: String {
         didSet {
             guard password != oldValue else { return }
             settings.password = password
+            if let notice = missingProfilePasswordNotice {
+                if lastError == notice { lastError = nil }
+                missingProfilePasswordNotice = nil
+            }
             applyPassword()
             // Never the password itself, nor its fingerprint.
             eventLog.event(password.isEmpty ? "password cleared" : "password changed")
@@ -1653,7 +1661,17 @@ public final class ReceiverController {
         // the first quarter-second of the stream announces the previous one.
         sendCodec = profile.sendCodec
         acceptPeerConnections = profile.acceptPeerConnections
-        password = profileStore.password(forProfile: profile.id)
+        if let stored = profileStore.storedPassword(forProfile: profile.id) {
+            password = stored
+        } else {
+            // A synced profile can arrive before iCloud Keychain delivers its password. Blanking
+            // the working password with that "" cut the user off without a word.
+            let notice = "\(profile.name)'s password has not reached this device yet, so the current password was kept."
+            eventLog.event("profile \(profile.name): no password on this device yet, kept the current one")
+            lastError = notice
+            missingProfilePasswordNotice = notice
+            announce(notice)
+        }
         receiveEnabled = profile.receiveEnabled
         // Send last: it may start the capture pipeline (microphone permission prompt
         // included), and by now the key material and peer selection it needs are in place.

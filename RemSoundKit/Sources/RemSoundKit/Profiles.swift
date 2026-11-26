@@ -147,6 +147,13 @@ public final class ProfileStore {
         passwords.read(account: Self.passwordAccount(id))
     }
 
+    /// The profile's password, or nil when this device holds no item for it at all — a
+    /// synced profile whose password iCloud Keychain has not delivered yet. Applying such a
+    /// profile must keep the live password, not blank it.
+    public func storedPassword(forProfile id: UUID) -> String? {
+        passwords.storedValue(account: Self.passwordAccount(id))
+    }
+
     /// While sync is on the item is written to the synchronizable keychain, so it reaches
     /// the user's other devices end-to-end encrypted instead of riding in the profile JSON.
     /// An empty password stores an empty item — saving a profile must never be able to
@@ -273,7 +280,10 @@ public final class ProfileStore {
         settings.targetLatencyMs = profile.targetLatencyMs
         settings.autoTuneLatencyEnabled = profile.autoTuneLatencyEnabled
         settings.sendCodec = profile.sendCodec
-        settings.password = password(forProfile: profileId)
+        // No item yet (iCloud Keychain still on its way): keep the live password.
+        if let stored = storedPassword(forProfile: profileId) {
+            settings.password = stored
+        }
         // The server is a persisted setting like the rest, so the launch rewrite covers it
         // and `start()` goes there on its own. A profile saved before servers existed, or
         // saved while not on one, correctly says "not on a server".

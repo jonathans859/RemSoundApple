@@ -444,9 +444,15 @@ extension KeychainFlavours {
     /// the user switches sync off, this device's own copy is what it should run on, while
     /// the shared item stays untouched for its other devices.
     func read(account: String) -> String {
+        storedValue(account: account) ?? ""
+    }
+
+    /// As `read`, but nil when NEITHER flavour holds an item — which is not the same as an
+    /// item holding "": a synced profile whose password iCloud Keychain has not delivered
+    /// yet has no item here at all.
+    func storedValue(account: String) -> String? {
         value(account: account, synchronizable: false)
             ?? value(account: account, synchronizable: true)
-            ?? ""
     }
 
     /// Stores a value — including an empty one, which is a value like any other here.

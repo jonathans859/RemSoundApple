@@ -97,6 +97,19 @@ final class ProfilePasswordTests: XCTestCase {
         XCTAssertEqual(keychain.read(account: "a"), "")
     }
 
+    /// Review finding 10: "no item yet" must be distinguishable from "an empty password", or
+    /// applying a synced profile before its password arrives blanks the working one.
+    func testAMissingPasswordIsNotAnEmptyOne() {
+        let a = device("a", cloud: .init(), kvs: .init())
+        let profile = makeProfile("Home")
+        a.store.profiles = [profile]
+        XCTAssertNil(a.store.storedPassword(forProfile: profile.id))
+        XCTAssertEqual(a.store.password(forProfile: profile.id), "")
+
+        a.store.setPassword("", forProfile: profile.id)
+        XCTAssertEqual(a.store.storedPassword(forProfile: profile.id), "")
+    }
+
     func testAnEmptyPasswordIsStoredNotDeleted() {
         let cloud = FakeKeychain.Cloud()
         let a = device("a", cloud: cloud, kvs: .init())
