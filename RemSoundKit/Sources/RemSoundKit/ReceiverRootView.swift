@@ -617,12 +617,18 @@ public struct ReceiverRootView: View {
 
     private var audioSection: some View {
         Section {
-            HStack {
-                // Hidden from VoiceOver: the slider carries the same word as its own label,
-                // and two elements saying "Volume" makes the row read it twice. Same reason
-                // the trailing "ms" text below is hidden.
-                Text("Volume")
-                    .accessibilityHidden(true)
+            // Label and value above the slider, like Maximum delay below: beside it, the
+            // label was squeezed to a sliver at accessibility text sizes.
+            VStack(alignment: .leading) {
+                HStack {
+                    Text("Volume")
+                    Spacer()
+                    Text("\(Int(controller.volume * 100)) %")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                // Hidden from VoiceOver: the slider says both, and reading them twice is noise.
+                .accessibilityHidden(true)
                 Slider(value: $controller.volume, in: 0...1, step: 0.05)
                     .accessibilityLabel("Volume")
                     .accessibilityValue("\(Int(controller.volume * 100)) percent")
