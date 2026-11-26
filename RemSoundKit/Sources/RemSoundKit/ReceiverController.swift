@@ -2042,6 +2042,10 @@ public final class ReceiverController {
             sendEnabled = false
             return
         }
+        // Running, so any error still showing is an earlier microphone one, and the user is
+        // trying again. It used to stay up in red — read out by VoiceOver on every pass
+        // through Status — until the next launch, even once sending worked.
+        lastError = nil
         MicrophoneCapture.requestPermission { [weak self] granted in
             Task { @MainActor [weak self] in
                 guard let self, self.sendEnabled else { return } // toggled off while prompted
@@ -2070,6 +2074,7 @@ public final class ReceiverController {
             // So the FIRST format packet already carries it; the tick below keeps it in step
             // with a capture graph the mic rebuilt under us (route change, device swap).
             sendEngine.setCaptureLatencyMs(microphone.reportedInputLatencyMs)
+            lastError = nil
             announce("Microphone sending started")
         } catch {
             sendEngine.stop()
@@ -2102,6 +2107,7 @@ public final class ReceiverController {
         guard microphone.isCapturing else { return }
         sendEngine.setCaptureLatencyMs(microphone.reportedInputLatencyMs)
         eventLog.event("microphone: capture recovered after an interruption")
+        lastError = nil
         refreshNow()
     }
 
