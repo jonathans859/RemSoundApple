@@ -79,6 +79,10 @@ public final class UDPSocket {
                                       _ kernelArrivalNs: UInt64) -> Void
 
     private var fd: Int32 = -1
+    /// Bumped by every `start` and `stop`, under `lock`. A receive thread runs only while the
+    /// generation it was started with is current: that, not a failing `recvmsg`, is what ends
+    /// it — and not the fd number either, which the kernel hands straight to the next socket.
+    private var generation: UInt64 = 0
     private var thread: Thread?
     private let onPacket: PacketHandler
     private let onDiagnostic: ((String) -> Void)?
@@ -146,9 +150,11 @@ public final class UDPSocket {
 
         lock.lock()
         fd = sock
+        generation &+= 1
+        let myGeneration = generation
         lock.unlock()
 
-        let receiveThread = Thread { [weak self] in self?.receiveLoop(socket: sock) }
+        let receiveThread = Thread { [weak self] in self?.receiveLoop(socket: sock, generation: myGeneration) }
         receiveThread.name = "RemSound.UDPReceive"
         // Network drain feeds the audio path; raise priority above default UI work.
         receiveThread.qualityOfService = .userInteractive
@@ -161,6 +167,7 @@ public final class UDPSocket {
         lock.lock()
         let sock = fd
         fd = -1
+        generation &+= 1
         lock.unlock()
         if sock >= 0 {
             close(sock) // unblocks the recvfrom in the receive thread
@@ -203,7 +210,13 @@ public final class UDPSocket {
     private static func cmsgLen(_ payload: Int) -> Int { cmsgHeaderSize + payload }
     private static func cmsgSpace(_ payload: Int) -> Int { cmsgHeaderSize + align32(payload) }
 
-    private func receiveLoop(socket sock: Int32) {
+    private func isCurrent(_ myGeneration: UInt64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return generation == myGeneration
+    }
+
+    private func receiveLoop(socket sock: Int32, generation myGeneration: UInt64) {
         var buffer = [UInt8](repeating: 0, count: 2048)
         // msghdr / iovec / sockaddr / control block live on the heap for the whole loop rather
         // than as locals captured by the `withUnsafeMutableBytes` closure: passing `&local` to
@@ -227,7 +240,8 @@ public final class UDPSocket {
             controlPtr.deallocate()
         }
 
-        while true {
+        var consecutiveErrors = 0
+        while isCurrent(myGeneration) {
             let received = buffer.withUnsafeMutableBytes { bytes -> Int in
                 iovPtr.pointee.iov_base = bytes.baseAddress
                 iovPtr.pointee.iov_len = bytes.count
@@ -240,10 +254,20 @@ public final class UDPSocket {
                 msgPtr.pointee.msg_flags = 0
                 return recvmsg(sock, msgPtr, 0)
             }
-            if received <= 0 {
-                // Socket closed (stop()) or fatal error — exit the thread.
-                if received < 0 && (errno == EINTR) { continue }
+            let error = received < 0 ? errno : 0
+            // stop() closes the socket to unblock us; that, or a restart, is the only way out.
+            guard isCurrent(myGeneration) else { break }
+            switch UDPReceivePolicy.step(received: received, error: error, consecutiveErrors: &consecutiveErrors) {
+            case .deliver:
                 break
+            case .skip:
+                continue
+            case .backOff(let milliseconds, let report):
+                if report {
+                    onDiagnostic?("UDP receive error ×\(consecutiveErrors) on :\(boundPort): \(String(cString: strerror(error))) (errno \(error)) — backing off \(milliseconds) ms")
+                }
+                usleep(useconds_t(milliseconds * 1_000))
+                continue
             }
             let from = fromPtr.pointee
             let remote = UDPEndpoint(address: from.sin_addr.s_addr, port: UInt16(bigEndian: from.sin_port))
@@ -265,6 +289,55 @@ public final class UDPSocket {
         let tv = (control + cmsgHeaderSize).loadUnaligned(as: timeval.self)
         guard tv.tv_sec > 0 else { return 0 }
         return UInt64(tv.tv_sec) &* 1_000_000_000 &+ UInt64(max(0, tv.tv_usec)) &* 1_000
+    }
+}
+
+/// What the receive loop does with one `recvmsg` result. Pure, so CI can pin it.
+///
+/// It used to end the receive thread on ANY non-positive result, so one zero-length datagram
+/// from anyone (a legal UDP packet; `recvmsg` returns 0 for it) or one transient error left the
+/// app deaf — audio, heartbeats and server traffic all gone, nothing logged, the UI still
+/// "connected". Now the thread ends only when `UDPSocket.stop()` or a restart retires its socket.
+/// Per-datagram errors (an ICMP reply to something we sent, a datagram too big) say nothing
+/// about the socket and are skipped for free — the lesson of upstream issue #36, where counting
+/// them as a stuck socket backed the loop off behind live peers' pongs. Anything else is counted:
+/// the first one is free, then the loop sleeps 2, 4, 8 … ms (capped at 1 s) and reports on a
+/// power-of-two ladder, so a socket that really is stuck is visible without spinning or flooding.
+enum UDPReceivePolicy {
+    enum Step: Equatable {
+        case deliver
+        case skip
+        case backOff(milliseconds: Int, report: Bool)
+    }
+
+    static let maxBackOffMilliseconds = 1_000
+
+    static func isPerDatagramNoise(_ error: Int32) -> Bool {
+        switch error {
+        case EINTR, EAGAIN, ECONNREFUSED, ECONNRESET, EHOSTUNREACH, EHOSTDOWN, ENETUNREACH, EMSGSIZE:
+            return true
+        default:
+            return false
+        }
+    }
+
+    static func step(received: Int, error: Int32, consecutiveErrors: inout Int) -> Step {
+        if received > 0 {
+            consecutiveErrors = 0
+            return .deliver
+        }
+        if received == 0 {
+            // An empty datagram: a successful read of nothing. Nothing to hand up.
+            consecutiveErrors = 0
+            return .skip
+        }
+        if isPerDatagramNoise(error) { return .skip }
+        consecutiveErrors += 1
+        if consecutiveErrors == 1 { return .skip }
+        let shift = min(consecutiveErrors - 1, 10)
+        let milliseconds = min(maxBackOffMilliseconds, 1 << shift)
+        let report = consecutiveErrors & (consecutiveErrors - 1) == 0
+        return .backOff(milliseconds: milliseconds, report: report)
     }
 }
 
