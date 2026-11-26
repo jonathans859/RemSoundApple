@@ -77,8 +77,13 @@ struct ToggleReceivingIntent: AppIntent {
             return .result(dialog: "Receiving off")
         } else {
             controller.receiveEnabled = true
-            if !controller.isRunning, let error = controller.lastError {
-                return .result(dialog: "Could not start receiving: \(error)")
+            // A Shortcut can launch the app in the background, where no scene runs the
+            // launch start(), and the didSet above does nothing when the persisted value
+            // was already on. start() is idempotent.
+            controller.start()
+            if !controller.isRunning {
+                let reason = controller.lastError ?? "unknown error"
+                return .result(dialog: "Could not start receiving: \(reason)")
             }
             return .result(dialog: "Receiving on")
         }
@@ -123,8 +128,10 @@ struct SetReceivingIntent: AppIntent {
         let controller = ReceiverController.shared
         controller.receiveEnabled = on
         if on {
-            if !controller.isRunning, let error = controller.lastError {
-                return .result(dialog: "Could not start receiving: \(error)")
+            controller.start()   // see ToggleReceivingIntent
+            if !controller.isRunning {
+                let reason = controller.lastError ?? "unknown error"
+                return .result(dialog: "Could not start receiving: \(reason)")
             }
             return .result(dialog: "Receiving on")
         } else {
