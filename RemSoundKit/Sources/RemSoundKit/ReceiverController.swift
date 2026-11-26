@@ -862,8 +862,12 @@ public final class ReceiverController {
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: NSUbiquitousKeyValueStore.default,
             queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.mergeProfilesFromCloud() }
+        ) { [weak self] note in
+            // The reason decides what the merge may conclude: an initial download or an
+            // account change says nothing about what was deleted elsewhere.
+            let change = ProfileStore.CloudChange(
+                ubiquitousReason: note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int)
+            Task { @MainActor [weak self] in self?.mergeProfilesFromCloud(change) }
         }
         // Kick a pull at launch: changes that landed while the app was not running do not
         // replay as notifications.
@@ -1598,8 +1602,8 @@ public final class ReceiverController {
     /// live configuration, which profile is applied here, and the launch choice are all
     /// device state and stay put, so a profile applied on the Mac does not reach in and
     /// change what the iPhone is running.
-    private func mergeProfilesFromCloud() {
-        guard let merged = profileStore.mergeFromCloud() else { return }
+    private func mergeProfilesFromCloud(_ change: ProfileStore.CloudChange = .pull) {
+        guard let merged = profileStore.mergeFromCloud(change) else { return }
         profiles = merged
         // A profile deleted elsewhere must not linger as the launch choice here.
         if case .fixed(let id) = startupProfile, !merged.contains(where: { $0.id == id }) {

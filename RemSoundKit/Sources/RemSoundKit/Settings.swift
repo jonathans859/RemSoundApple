@@ -479,6 +479,14 @@ enum Keychain {
         SecItemDelete(baseQuery(account: account, synchronizable: false) as CFDictionary)
     }
 
+    /// Remove only this device's own copy, never the synchronizable one. For a profile that
+    /// was deleted on ANOTHER device: that device already dropped the shared item, and a
+    /// merge reaching for it from here would let one misleading cloud view wipe a password
+    /// on every device.
+    static func deleteLocal(account: String) {
+        SecItemDelete(baseQuery(account: account, synchronizable: false) as CFDictionary)
+    }
+
     /// Follow the profile-sync toggle with an account's value. A no-op when there is none.
     ///
     /// Switching sync **on** moves the value into the shared keychain and drops the local

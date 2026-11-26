@@ -50,12 +50,21 @@ enum ProfileSync {
     /// - Additions: a profile only remote is adopted; a profile only local is kept and
     ///   pushed **unless** this device already published it, in which case its absence is
     ///   a real delete from another device (that is what `syncedIds` distinguishes).
+    /// - Deletes are inferred only from a remote view that can be trusted: never when
+    ///   `inferDeletions` is false (the caller passes that for iCloud's initial download)
+    ///   and never from a remote holding no profiles at all. An empty view is what a restore
+    ///   onto a new device shows before the first download, and what an account change or a
+    ///   sign-out shows — reading it as "everything was deleted elsewhere" wiped every profile
+    ///   here. The cost: deleting the very last profile on another device leaves it here
+    ///   (not re-published, since it is still marked synced) until the user deletes it.
     /// - Order: existing local order is preserved — a sync must not reshuffle the list
     ///   under a VoiceOver user mid-scroll. Newly arrived profiles are appended by name
     ///   so every device ends up agreeing on where they land.
     static func merge(local: [ReceiverProfile],
                       remote: [ReceiverProfile],
-                      syncedIds: Set<UUID>) -> MergeResult {
+                      syncedIds: Set<UUID>,
+                      inferDeletions: Bool = true) -> MergeResult {
+        let trustAbsence = inferDeletions && !remote.isEmpty
         let remoteById = Dictionary(remote.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result: [ReceiverProfile] = []
         var toPush: [ReceiverProfile] = []
@@ -65,7 +74,11 @@ enum ProfileSync {
             if let fromRemote = remoteById[profile.id] {
                 result.append(fromRemote)
             } else if syncedIds.contains(profile.id) {
-                deleted.append(profile.id)
+                if trustAbsence {
+                    deleted.append(profile.id)
+                } else {
+                    result.append(profile)
+                }
             } else {
                 result.append(profile)
                 toPush.append(profile)

@@ -210,6 +210,11 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   drops a remote key. `ReceiverSettings.syncedProfileIds` distinguishes "deleted on another
   device" (was synced, now absent → delete locally) from "created here while offline" (never
   synced → keep and push); without it the first pull eats offline-created profiles.
+  Deletes are inferred only from a trustworthy view (review finding 1, 2026-11-26): never
+  from a remote holding NO profiles (restore before first download, account change,
+  sign-out), never on `initialSyncChange`, and an `accountChange` clears `syncedProfileIds`.
+  A merge-inferred delete drops only the device-LOCAL Keychain copy (`Keychain.deleteLocal`)
+  — the deleting device already removed the shared item.
   Passwords do NOT go in KVS (**not** end-to-end encrypted) — profile Keychain items gain
   `kSecAttrSynchronizable` so iCloud Keychain carries them E2E-encrypted, which is exactly
   what the password-never-in-JSON rule buys. Synchronizable items need the data-protection

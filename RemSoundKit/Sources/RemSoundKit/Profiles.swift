@@ -162,18 +162,47 @@ public final class ProfileStore {
 
     // MARK: - iCloud sync
 
+    /// Why the cloud view changed, as far as the merge cares (`NSUbiquitousKeyValueStore`'s
+    /// change reasons, plus a pull of our own at launch or when sync is switched on).
+    public enum CloudChange: Sendable {
+        case pull
+        case serverChange
+        /// iCloud's first download for this device: the view before it is not the shared set.
+        case initialSync
+        /// A different iCloud account: nothing on it was ever synced from here.
+        case accountChange
+
+        public init(ubiquitousReason reason: Int?) {
+            switch reason ?? -1 {
+            case NSUbiquitousKeyValueStoreInitialSyncChange: self = .initialSync
+            case NSUbiquitousKeyValueStoreAccountChange: self = .accountChange
+            case NSUbiquitousKeyValueStoreServerChange: self = .serverChange
+            default: self = .pull
+            }
+        }
+    }
+
     /// Pull whatever iCloud holds and reconcile it with the local list, returning the
     /// merged profiles (nil when sync is off or nothing changed, so callers can skip a
-    /// pointless UI update). Deleted profiles take their Keychain items with them.
+    /// pointless UI update).
+    ///
+    /// A profile deleted on another device loses only THIS device's Keychain copy: the
+    /// device where the user deleted it already removed the shared item, and deleting the
+    /// shared item from here is what let one bad remote view wipe the passwords on every
+    /// device (the same class as issue #4).
     @discardableResult
-    public func mergeFromCloud() -> [ReceiverProfile]? {
+    public func mergeFromCloud(_ change: CloudChange = .pull) -> [ReceiverProfile]? {
         guard let store = activeSyncStore else { return nil }
+        if change == .accountChange {
+            settings.syncedProfileIds = []
+        }
         let local = profiles
         let result = ProfileSync.merge(local: local,
                                        remote: ProfileSync.readRemote(from: store),
-                                       syncedIds: settings.syncedProfileIds)
+                                       syncedIds: settings.syncedProfileIds,
+                                       inferDeletions: change != .initialSync)
         for id in result.deleted {
-            removePassword(forProfile: id)
+            Keychain.deleteLocal(account: Self.passwordAccount(id))
         }
         if !result.toPush.isEmpty {
             ProfileSync.push(result.toPush, to: store)

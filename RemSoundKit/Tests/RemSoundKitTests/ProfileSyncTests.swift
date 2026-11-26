@@ -71,14 +71,43 @@ final class ProfileSyncTests: XCTestCase {
     }
 
     func testProfileDeletedOnAnotherDeviceIsRemovedHere() {
-        // Published before (in syncedIds) and now gone remotely = a real delete.
+        // Published before (in syncedIds) and now gone from a remote that still holds the
+        // rest of the set = a real delete.
         let local = makeProfile("Home")
+        let other = makeProfile("Office")
 
-        let result = ProfileSync.merge(local: [local], remote: [], syncedIds: [local.id])
+        let result = ProfileSync.merge(local: [local, other], remote: [other],
+                                       syncedIds: [local.id, other.id])
 
-        XCTAssertTrue(result.profiles.isEmpty)
+        XCTAssertEqual(result.profiles, [other])
         XCTAssertEqual(result.deleted, [local.id])
         XCTAssertTrue(result.toPush.isEmpty)
+    }
+
+    /// A restore onto a new device before iCloud's first download, an account change and a
+    /// sign-out all show an EMPTY store. Read as "deleted everywhere" that wiped every
+    /// profile here, and the merge then deleted their passwords on every device.
+    func testAnEmptyRemoteViewDeletesNothing() {
+        let home = makeProfile("Home")
+        let office = makeProfile("Office")
+
+        let result = ProfileSync.merge(local: [home, office], remote: [],
+                                       syncedIds: [home.id, office.id])
+
+        XCTAssertEqual(result.profiles, [home, office])
+        XCTAssertTrue(result.deleted.isEmpty)
+        XCTAssertTrue(result.toPush.isEmpty, "still marked synced, so not re-published either")
+    }
+
+    func testAnInitialSyncInfersNoDeletes() {
+        let home = makeProfile("Home")
+        let office = makeProfile("Office")
+
+        let result = ProfileSync.merge(local: [home, office], remote: [office],
+                                       syncedIds: [home.id, office.id], inferDeletions: false)
+
+        XCTAssertEqual(result.profiles, [home, office])
+        XCTAssertTrue(result.deleted.isEmpty)
     }
 
     func testNewRemoteProfilesArriveAppendedAndNameSorted() {
@@ -204,6 +233,38 @@ final class ProfileSyncTests: XCTestCase {
         deviceA.removeFromCloud(id: office.id)
 
         XCTAssertEqual(deviceB.mergeFromCloud()?.map(\.name), ["Home"])
+    }
+
+    func testAnAccountChangeKeepsEveryProfileAndPublishesThemToTheNewAccount() {
+        let store = FakeSyncStore()
+        let profileStore = ProfileStore(defaults: defaults, syncStore: store)
+        profileStore.setSyncEnabled(true)
+        profileStore.profiles = [makeProfile("Home"), makeProfile("Office")]
+
+        // The new account's store holds nothing of ours.
+        store.shared.values = [:]
+        _ = profileStore.mergeFromCloud(.accountChange)
+
+        XCTAssertEqual(Set(profileStore.profiles.map(\.name)), ["Home", "Office"])
+        XCTAssertEqual(Set(ProfileSync.readRemote(from: store).map(\.name)), ["Home", "Office"])
+    }
+
+    func testAPullAfterTheStoreWasEmptiedKeepsEveryProfile() {
+        let store = FakeSyncStore()
+        let profileStore = ProfileStore(defaults: defaults, syncStore: store)
+        profileStore.setSyncEnabled(true)
+        profileStore.profiles = [makeProfile("Home"), makeProfile("Office")]
+
+        store.shared.values = [:]
+        XCTAssertNil(profileStore.mergeFromCloud(.serverChange))
+        XCTAssertEqual(profileStore.profiles.count, 2)
+    }
+
+    func testCloudChangeReasonsMap() {
+        XCTAssertEqual(ProfileStore.CloudChange(ubiquitousReason: NSUbiquitousKeyValueStoreInitialSyncChange), .initialSync)
+        XCTAssertEqual(ProfileStore.CloudChange(ubiquitousReason: NSUbiquitousKeyValueStoreAccountChange), .accountChange)
+        XCTAssertEqual(ProfileStore.CloudChange(ubiquitousReason: NSUbiquitousKeyValueStoreServerChange), .serverChange)
+        XCTAssertEqual(ProfileStore.CloudChange(ubiquitousReason: nil), .pull)
     }
 
     func testAPullWithNothingChangedReportsNoUpdate() {
