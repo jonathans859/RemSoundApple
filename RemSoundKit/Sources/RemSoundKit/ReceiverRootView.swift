@@ -13,6 +13,8 @@ public struct ReceiverRootView: View {
     @State private var newProfileName = ""
     @FocusState private var profileNameFocused: Bool
     @State private var renamingProfileId: UUID?
+    /// The profile whose delete is awaiting confirmation (one shared dialog, like rename).
+    @State private var deletingProfileId: UUID?
     @State private var renameText = ""
     /// Which peer's details sheet is open. ONE sheet at the top level rather than one per
     /// row: a sheet or alert owned by a row misfires on macOS when the row disappears
@@ -189,6 +191,35 @@ public struct ReceiverRootView: View {
                 renamingProfileId = nil
             }
         }
+        // Deleting cannot be undone and, with sync on, reaches every device — while the
+        // custom action that triggers it sits one swipe from "Rename".
+        .confirmationDialog(
+            deletingProfileName.map { "Delete \($0)?" } ?? "Delete profile?",
+            isPresented: Binding(
+                get: { deletingProfileId != nil },
+                set: { if !$0 { deletingProfileId = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let id = deletingProfileId {
+                    controller.deleteProfile(id: id)
+                }
+                deletingProfileId = nil
+            }
+            Button("Cancel", role: .cancel) {
+                deletingProfileId = nil
+            }
+        } message: {
+            if controller.iCloudProfileSyncEnabled {
+                Text("It is also deleted on your other devices.")
+            }
+        }
+    }
+
+    private var deletingProfileName: String? {
+        guard let id = deletingProfileId else { return nil }
+        return controller.profiles.first(where: { $0.id == id })?.name
     }
 
     private var profileListSection: some View {
@@ -239,7 +270,7 @@ public struct ReceiverRootView: View {
             renamingProfileId = profile.id
         }
         .accessibilityAction(named: "Delete profile") {
-            controller.deleteProfile(id: profile.id)
+            deletingProfileId = profile.id
         }
         .contextMenu {
             Button("Save current settings to this profile") {
@@ -250,7 +281,7 @@ public struct ReceiverRootView: View {
                 renamingProfileId = profile.id
             }
             Button("Delete profile", role: .destructive) {
-                controller.deleteProfile(id: profile.id)
+                deletingProfileId = profile.id
             }
         }
     }
