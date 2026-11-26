@@ -2290,10 +2290,9 @@ public final class ReceiverController {
         // exceeded the buffered cushion); trims = the buffer overfilled past the jitter
         // margin and old audio was cut to bound latency. Reported over a sliding minute
         // so "is it glitching right now" is answerable from the panel, with VoiceOver.
+        // Sampled in the functional half (`samplePacketDiagnostics`): sampled here, the window
+        // restarted on every return to the app and hid the dropouts heard just before.
         let totals = mixer.glitchTotals
-        glitchSamples.append((time: now, underruns: totals.underruns, trims: totals.trims,
-                              concealedMs: totals.concealedMs))
-        glitchSamples.removeAll { now.timeIntervalSince($0.time) > 60 }
         if mixer.activeSessionCount > 0, let oldest = glitchSamples.first {
             let dropouts = totals.underruns - oldest.underruns
             let trims = totals.trims - oldest.trims
@@ -2430,6 +2429,11 @@ public final class ReceiverController {
         packetSamples.append((time: now, stats: engine.diagnostics.snapshot(),
                               peakGapMs: peakGapMs, peakRenderGapMs: peakRenderGapMs))
         packetSamples.removeAll { now.timeIntervalSince($0.time) > 60 }
+        // The dropout/trim minute, for the same reason as the packet one (review finding 12).
+        let glitches = mixer.glitchTotals
+        glitchSamples.append((time: now, underruns: glitches.underruns, trims: glitches.trims,
+                              concealedMs: glitches.concealedMs))
+        glitchSamples.removeAll { now.timeIntervalSince($0.time) > 60 }
 
         // Feed the tuner's own history. Only while audio is actually flowing — a second with
         // no packets carries no timing information, and upstream skips those too.
