@@ -571,7 +571,11 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
 
 - Wire codec: `RemPacket.swift`, `AudioFormatInfo.swift`. Crypto: `RemSoundCrypto.swift`
   (`AudioDecryptor` network-thread only; `AudioEncryptor` capture-thread only).
-- Network: `UDPSocket.swift` (BSD, IPv4 only, one blocking-recv thread),
+- Network: `UDPSocket.swift` (BSD, IPv4 only, one blocking-recv thread — which ends ONLY
+  when `stop()`/a restart retires its socket generation, never on a `recvmsg` result: an
+  empty datagram reads as 0 and used to deafen the app for the run. Per-datagram errors are
+  skipped uncounted, the rest back off and log on a power-of-two ladder — `UDPReceivePolicy`,
+  pinned by `UDPReceiveLoopTests`),
   `PeerDiscoveryService.swift`, `HeartbeatService.swift`.
 - Receive path: `AudioReceiverEngine.swift` (socket owner, dispatch, sessions, allow-list)
   → `StreamSession.swift` (decode) → `SessionPlayout.swift` (jitter buffer, fades — fades
