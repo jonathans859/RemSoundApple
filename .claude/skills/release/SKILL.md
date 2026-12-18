@@ -143,6 +143,16 @@ see `.claude/agents/release-manager.md`). One-time Apple/secrets setup lives in
   still queued behind the `testflight-upload` concurrency group for over 30 min. For the
   first, re-tag a commit that built; for the second, `gh run rerun <id> --failed` once
   the build is green.
+- **TestFlight — "ios / What to Test" cancelled after 30 min, every attempt "Build X (N) not
+  in App Store Connect yet"** (first hit 2026-12-18, after iOS 1.0.0 was approved for the
+  App Store): the upload step goes green, but Apple rejects the build seconds later —
+  90062 "must contain a higher version than that of the previously approved version" /
+  90186 "train version is closed". Once a version is approved on a platform, that train
+  takes no more builds there; the other platform's train stays open until its own approval,
+  so one platform uploads fine and hides it. Rerunning cannot help. Diagnose with
+  `asc builds uploads list --app <app id> --limit 5` (state FAILED + the error codes).
+  Fix: a version commit raising `MARKETING_VERSION` (user picks the number), then the push
+  builds again — the old commit's run stays cancelled, so never tag it.
 - **External distribution — "Another build is in review" (Spaceship::UnexpectedResponse)**
   (first hit v0.3.0-b1, 2026-07-12): Apple allows ONE build per version train and platform
   in Beta App Review at a time. A `-bN` re-release published while the base `vX.Y.Z`'s
