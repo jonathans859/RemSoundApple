@@ -244,9 +244,9 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   first four profiles (`updateHomeScreenActions`, rebuilt on every `profiles` change and at
   `start()`); choosing one launches the app with THAT profile instead of the launch one.
   Cold launch: `QuickActionAppDelegate.configurationForConnecting` (Apps/iOS) calls
-  `handleQuickAction` → `applyProfile` AFTER `init` but BEFORE the view's `.task` runs
-  `start()` — safe, it is the stopped-receiver equivalent of a tap (its didSets may call
-  `start()` themselves, which the later `.task` then no-ops). Two things make the chosen
+  `handleQuickAction` → `applyProfile` AFTER `init` but BEFORE the scene's first `.active`
+  phase runs `start()` — safe, it is the stopped-receiver equivalent of a tap (its didSets
+  may call `start()` themselves, which the later activation then no-ops). Two things make the chosen
   profile win outright and must stay in `applyProfile`: it clears `startupSendPending`
   (else the launch state's send-on resumes the mic behind a profile that has it off), and
   with no server it clears `settings.serverConnected` even when not yet connected (else
@@ -422,6 +422,17 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   (`ReceiverController.appendTransportDiagnostics`) — that line is what identified this,
   and it stays as long as the feature depends on guessing what an accessory sends.
   Untestable in CI and on the dev machine: verify on real hardware.
+  **A closed app stays closed** (issue #14, 2026-12-18, user chose "nothing until opened"):
+  iOS keeps the last Now Playing app after it is swiped away in the app switcher and
+  RELAUNCHES it in the background — scene included — for the next stem press or VoiceOver
+  two-finger double tap. Starting the receiver on the view's appearance therefore reconnected
+  every peer and resumed the mic of a closed app. So the iOS app starts the receiver on the
+  scene's first `.active` phase, never on appearance; a background phase while stopped calls
+  `releaseNowPlayingIfStopped` (`RemoteTransportControls.releaseStale` clears the previous
+  run's info, which `deactivate` cannot — it is gated on our own claim); and
+  `applicationWillTerminate` calls `prepareForTermination` (release the slot, server goodbye,
+  deactivate the session — NOT `stop()`, whose `sendEnabled = false` would persist send off).
+  Shortcuts actions still start the receiver from a background launch themselves.
 - Mic send: one mixed lane, 48 kHz stereo, **Opus by default** — 192 kbps, RESTRICTED_LOWDELAY,
   complexity 10, VBR, FEC, 10 % loss bias, 10 ms frames — mirroring the Windows sender.
   **PCM is a user choice** (`ReceiverSettings.sendCodec`, issue #7, 2026-09-18, in profiles,

@@ -23,9 +23,16 @@ struct RemSoundIOSApp: App {
             // ReceiverRootView provides its own NavigationStack (title + About button) and
             // TabView, so it is presented directly here.
             ReceiverRootView(controller: controller)
-                .task {
-                    controller.start()
-                }
+                // The receiver starts the first time the scene is ACTIVE, not when it
+                // appears (issue #14): after the user closes the app in the app switcher,
+                // iOS still treats it as the last Now Playing app and relaunches it in the
+                // background — scene and all — for the next headset press or VoiceOver
+                // two-finger double tap. Starting on appearance reconnected every peer and
+                // resumed the microphone of an app the user had closed. Such a launch now
+                // only clears the stale Now Playing state; the app starts when opened.
+                // Shortcuts actions start the receiver themselves and are unaffected.
+                // start() is idempotent, so later activations do nothing here.
+                //
                 // Battery (finding 2): the 1 Hz refresh only needs to rebuild status strings
                 // while the app is actually on screen — and this app spends most of its life
                 // locked/backgrounded. .active = foreground & interactive; anything else
@@ -34,7 +41,14 @@ struct RemSoundIOSApp: App {
                 // path, DNS retry, IO-buffer adaptation) keeps running regardless. initial:true
                 // seeds the state at launch, and returning to .active runs one immediate
                 // full refresh so the UI is never stale.
+                //
+                // One handler, so start() always runs before setUIVisible sees the phase.
                 .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active {
+                        controller.start()
+                    } else if phase == .background {
+                        controller.releaseNowPlayingIfStopped()
+                    }
                     controller.setUIVisible(phase == .active)
                 }
         }
@@ -42,8 +56,8 @@ struct RemSoundIOSApp: App {
 }
 
 /// Cold launch from a home screen quick action: the chosen item comes with the scene's
-/// connection options, which this sees before the scene (and so before the view's `.task`
-/// that starts the receiver) exists. Applying the profile here is what makes it take the
+/// connection options, which this sees before the scene (and so before its first active phase,
+/// which starts the receiver) exists. Applying the profile here is what makes it take the
 /// place of the launch profile rather than follow it.
 @MainActor
 final class QuickActionAppDelegate: NSObject, UIApplicationDelegate {
@@ -56,6 +70,12 @@ final class QuickActionAppDelegate: NSObject, UIApplicationDelegate {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = QuickActionSceneDelegate.self
         return configuration
+    }
+
+    /// Closed in the app switcher while running in the background (issue #14): release the
+    /// Now Playing slot so a later headset press does not relaunch a closed app.
+    func applicationWillTerminate(_ application: UIApplication) {
+        ReceiverController.shared.prepareForTermination()
     }
 }
 

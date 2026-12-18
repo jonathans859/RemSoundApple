@@ -957,6 +957,38 @@ public final class ReceiverController {
         }
     }
 
+    /// The app is being closed (swiped away in the app switcher, issue #14). Give up the Now
+    /// Playing slot and the audio session NOW: otherwise iOS keeps RemSound as the last Now
+    /// Playing app after the process is gone, and the next headset press or VoiceOver
+    /// two-finger double tap relaunches it in the background — which reconnected every peer
+    /// and resumed the microphone of an app the user had just closed.
+    ///
+    /// Deliberately NOT `stop()`: its `sendEnabled = false` would persist "send off", and the
+    /// next launch the user makes would no longer resume the microphone. Nothing persisted is
+    /// touched here. The server goodbye is a courtesy that may not all leave before the
+    /// process dies; the others otherwise see us go when the server times us out.
+    ///
+    /// Only delivered to an app still running when it is closed — RemSound normally is (the
+    /// audio engine keeps it alive in the background). A suspended app gets no notice, which
+    /// is what `releaseNowPlayingIfStopped` on the next background launch backs up.
+    public func prepareForTermination() {
+        eventLog.event("app closing")
+        remoteControls.deactivate()
+        if isRunning { relayGroup.disconnect() }
+        output.stop() // deactivates the iOS audio session, notifying others
+    }
+
+    /// The app was launched in the background without being opened — on iOS that is a
+    /// headset press or two-finger double tap routed to us as the last Now Playing app after
+    /// the user closed us. The receiver is not started for that (issue #14: a closed app stays
+    /// closed until opened); clearing the Now Playing state the previous run left with the
+    /// system lets the press go elsewhere next time. A no-op once running, so a Shortcut that
+    /// started the receiver in the same background launch keeps its claim.
+    public func releaseNowPlayingIfStopped() {
+        guard !isRunning else { return }
+        remoteControls.releaseStale()
+    }
+
     public func stop() {
         if sendEnabled { sendEnabled = false } // didSet stops capture + send engine
         refreshTask?.cancel()

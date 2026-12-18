@@ -179,6 +179,21 @@ public final class RemoteTransportControls {
 #endif
     }
 
+    /// Clear Now Playing state a PREVIOUS run left with the system, without ever having
+    /// claimed it in this one. iOS keeps the last Now Playing app after its process is gone
+    /// and relaunches it in the background for the next press (issue #14); `deactivate` is
+    /// gated on our own claim, so it cannot clear that. Does nothing while we hold the slot.
+    public func releaseStale() {
+        guard !isActive else { return }
+        let center = MPRemoteCommandCenter.shared()
+        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
+                        center.stopCommand, center.nextTrackCommand, center.previousTrackCommand] {
+            command.isEnabled = false
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+    }
+
     /// Publish what the transport should show. `detail` is a plain sentence — it is read by
     /// VoiceOver from the lock screen and Control Center, so it says what the app is doing
     /// rather than naming a track.
@@ -261,6 +276,7 @@ public final class RemoteTransportControls {
     // no conditionals.
     public func activate() {}
     public func deactivate() {}
+    public func releaseStale() {}
     public func update(isPlaying: Bool, detail: String) {}
     public func reassert() {}
 
