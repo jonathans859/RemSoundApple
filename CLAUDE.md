@@ -8,8 +8,9 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
 ## Build workflow (read this first — development happens on Windows)
 
 - **This machine cannot compile Swift.** Validation happens only on GitHub Actions
-  (`.github/workflows/ci.yml`: swift test + unsigned iOS/macOS builds, pull requests only). For CI results,
-  ask for the Actions logs or read them via `gh` if installed — never poll the GitHub API.
+  (`.github/workflows/ci.yml`: swift test + unsigned iOS/macOS builds, pull requests only). After a
+  push, watch the run yourself with `gh run watch` in the background and fix what fails
+  (user, 2026-12-25); don't hand the watching to the user.
 - **Commit and push finished work to `main` without asking** (user, 2026-12-25). App code
   pushed there goes to the internal TestFlight group, so push only what is complete. Releases
   still need approval, and the `upstream-protocol-sync` skill keeps its own no-push rule. LF→CRLF warnings on
