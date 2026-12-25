@@ -10,7 +10,9 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
 - **This machine cannot compile Swift.** Validation happens only on GitHub Actions
   (`.github/workflows/ci.yml`: swift test + unsigned iOS/macOS builds, pull requests only). For CI results,
   ask for the Actions logs or read them via `gh` if installed — never poll the GitHub API.
-- **Commit, but never `git push` unless asked** — the user pushes. LF→CRLF warnings on
+- **Commit and push finished work to `main` without asking** (user, 2026-12-25). App code
+  pushed there goes to the internal TestFlight group, so push only what is complete. Releases
+  still need approval, and the `upstream-protocol-sync` skill keeps its own no-push rule. LF→CRLF warnings on
   commit are normal; ignore them.
 - Put new code in `RemSoundKit/Sources/**` — SPM picks those files up with **no** project
   edits. Adding a file to an app target instead requires hand-editing the hand-written
