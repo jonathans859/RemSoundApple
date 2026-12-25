@@ -162,7 +162,8 @@ public final class MicrophoneCapture {
                 for source in sources {
                     result.append(AudioInputDevice(
                         id: "ds|\(port.uid)|\(source.dataSourceID)",
-                        name: "\(port.portName) — \(source.dataSourceName)"))
+                        name: "\(port.portName) — \(source.dataSourceName)"
+                            + (StereoMicrophone.isSupported(by: source) ? ", stereo" : "")))
                 }
             } else {
                 result.append(AudioInputDevice(id: "port|\(port.uid)", name: port.portName))
@@ -185,13 +186,38 @@ public final class MicrophoneCapture {
 
     public func start() throws {
         guard !isRunning else { return }
+#if os(iOS)
+        let stereo = applyPreferredInputPreStart()
+        do {
+            try startCapture()
+        } catch {
+            // Stereo is a bonus: never let it be the reason there is no microphone at all.
+            guard stereo else { throw error }
+            onDiagnostic?("stereo microphone failed (\(error.localizedDescription)) — trying mono")
+            StereoMicrophone.deselect()
+            try startCapture()
+        }
+#else
+        try startCapture()
+#endif
+    }
 
-        applyPreferredInputPreStart()
-
+    private func startCapture() throws {
         // The capture SOURCE differs per platform (AVAudioEngine on iOS, an input-only AUHAL
         // on macOS); everything downstream of the ring is shared.
 #if os(iOS)
-        let engine = AVAudioEngine()
+        // An engine takes the input's format when it is created. Just after a switch that can
+        // still be the previous one, and starting on it fails — so make a new one until the
+        // engine and the session agree.
+        let session = AVAudioSession.sharedInstance()
+        var engine = AVAudioEngine()
+        for _ in 0..<5 {
+            let format = engine.inputNode.outputFormat(forBus: 0)
+            if Int(format.channelCount) == session.inputNumberOfChannels,
+               format.sampleRate == session.sampleRate { break }
+            Thread.sleep(forTimeInterval: 0.05)
+            engine = AVAudioEngine()
+        }
         let input = engine.inputNode
         let hardwareFormat = input.outputFormat(forBus: 0)
         let hwSampleRate = hardwareFormat.sampleRate
@@ -290,7 +316,6 @@ public final class MicrophoneCapture {
 #if os(iOS)
         // The session reports the input hardware's own latency; the IO buffer is the wait
         // before a full callback exists. Both are the capture stage the peer cannot see.
-        let session = AVAudioSession.sharedInstance()
         reportedInputLatencyMs = (session.inputLatency + session.ioBufferDuration) * 1000
 #else
         reportedInputLatencyMs = unit.inputLatencyMs
@@ -462,29 +487,52 @@ public final class MicrophoneCapture {
 
     // MARK: - Platform input selection
 
-    private func applyPreferredInputPreStart() {
 #if os(iOS)
+    /// Point the session at the chosen input, in stereo where the iPhone's own microphones
+    /// offer it. Returns whether stereo was asked for.
+    private func applyPreferredInputPreStart() -> Bool {
         let session = AVAudioSession.sharedInstance()
         let inputs = session.availableInputs ?? []
         if preferredInputId == AudioInputDevice.bluetoothHeadset.id,
            let headset = inputs.first(where: { $0.portType == .bluetoothHFP }) {
             try? session.setPreferredInput(headset)
-            return
+            return false
         }
         let parts = (preferredInputId ?? "").split(separator: "|").map(String.init)
         guard parts.count >= 2, let port = inputs.first(where: { $0.uid == parts[1] }) else {
             // System default, or the chosen input is absent. The session remembers the last
             // preference, so an earlier choice has to be taken back explicitly.
             if session.preferredInput != nil { try? session.setPreferredInput(nil) }
-            return
+            // The route can lag behind a switch away from a headset that is no longer allowed;
+            // with a single input left there is no doubt which one it will be.
+            let routed = session.currentRoute.inputs.first.flatMap { current in
+                inputs.first { $0.uid == current.uid }
+            } ?? (inputs.count == 1 ? inputs.first : nil)
+            guard let routed, routed.portType == .builtInMic else {
+                StereoMicrophone.allowTwoChannels()
+                return false
+            }
+            let current = routed.selectedDataSource
+            let sources = (current.map { [$0] } ?? []) + (routed.dataSources ?? [])
+            guard let source = sources.first(where: StereoMicrophone.isSupported) else { return false }
+            return StereoMicrophone.select(source, on: routed)
         }
         try? session.setPreferredInput(port)
-        if parts.count == 3, parts[0] == "ds",
-           let source = (port.dataSources ?? []).first(where: { "\($0.dataSourceID)" == parts[2] }) {
-            try? port.setPreferredDataSource(source)
+        guard port.portType == .builtInMic else {
+            StereoMicrophone.allowTwoChannels()
+            return false
         }
-#endif
+        guard parts.count == 3, parts[0] == "ds",
+              let source = (port.dataSources ?? []).first(where: { "\($0.dataSourceID)" == parts[2] })
+        else { return false }
+        if StereoMicrophone.isSupported(by: source) {
+            return StereoMicrophone.select(source, on: port)
+        }
+        StereoMicrophone.deselect()
+        try? port.setPreferredDataSource(source)
+        return false
     }
+#endif
 
 #if os(macOS)
     private struct CoreAudioDevice {

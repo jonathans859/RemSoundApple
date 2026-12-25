@@ -438,7 +438,7 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   **PCM is a user choice** (`ReceiverSettings.sendCodec`, issue #7, 2026-09-18, in profiles,
   default Opus): 24-bit 2.5 ms frames, ~288 kB/s per peer against Opus's ~24, so the picker
   and its footer state the cost where the choice is made. It buys the encoder stage and the
-  10 ms frame back, not audible quality — capture is mono duplicated to both channels and
+  10 ms frame back, not audible quality —
   Opus at 192 kbps is already transparent for a microphone. Changing codec mid-stream rotates
   the streamId (`AudioSendEngine.setCodec`), like upstream's `OnCodecChanged`: a receiver keys
   a session on (endpoint, streamId) + the format it opened with. One endpoint per
@@ -587,7 +587,12 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
     (`AudioInputDevice.bluetoothHeadset`, 2026-12-25) is selected; "System default" never
     uses a headset mic. The entry is fixed because iOS lists such mics only while allowed;
     old `port|<MAC>-tsco` ids are read as it (`AudioInputDevice.currentId`). The event log's
-    "audio route:" line shows which link is in use. Unverified on hardware.
+    "audio route:" line shows which link is in use. Confirmed on hardware 2026-12-25.
+    **iPhone mic stereo** (2026-12-25, `StereoMicrophone.swift`, from Spanner): iOS gives mono
+    unless the `.stereo` polar pattern is set on a data source (front/back, not bottom). Wait
+    until `maximumInputNumberOfChannels` is 2 BEFORE requesting two, and build the engine after
+    that; clear the pattern when going back to mono, or the engine fails with -10875. A failed
+    stereo start retries in mono. Unverified on hardware here.
 14. Row operations vs VoiceOver: `.contextMenu` is NOT reliably exposed to VoiceOver
     (macOS especially), so every row operation must ALSO be an explicit
     `.accessibilityAction(named:)` on the element VoiceOver focuses. `.swipeActions`,
@@ -635,7 +640,8 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
   (`logAcceptOnce`, cleared on any tick/untick); never log a password, key or fingerprint.
   Pinned by `EventLogTests`.
 - Send path: `MicrophoneCapture.swift` (sink node → `CaptureRingBuffer.swift` → drain
-  thread, 10 ms units; mono duplicated to both channels) → `AudioSendEngine.swift`
+  thread, 10 ms units; mono duplicated to both channels; the iPhone's own mics come in stereo,
+  `StereoMicrophone.swift`) → `AudioSendEngine.swift`
   (accumulate → Opus encode or int24-LE pack → encrypt → split if over one datagram →
   targets; format re-announce every 250 ms) via
   `OpusStreamEncoder.swift` (`RemOpusShim` C target wraps variadic `opus_encoder_ctl`).
