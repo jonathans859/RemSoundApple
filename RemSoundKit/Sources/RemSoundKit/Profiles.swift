@@ -75,7 +75,8 @@ public struct ReceiverProfile: Identifiable, Hashable, Codable, Sendable {
         selectedPeerAddresses = try container.decodeIfPresent([String].self, forKey: .selectedPeerAddresses) ?? []
         receiveEnabled = try container.decodeIfPresent(Bool.self, forKey: .receiveEnabled) ?? true
         sendEnabled = try container.decodeIfPresent(Bool.self, forKey: .sendEnabled) ?? false
-        selectedMicrophoneId = try container.decodeIfPresent(String.self, forKey: .selectedMicrophoneId)
+        selectedMicrophoneId = AudioInputDevice.currentId(
+            for: try container.decodeIfPresent(String.self, forKey: .selectedMicrophoneId))
         targetLatencyMs = try container.decodeIfPresent(Int.self, forKey: .targetLatencyMs)
             ?? ReceiverSettings.defaultTargetLatencyMs
         autoTuneLatencyEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoTuneLatencyEnabled) ?? false

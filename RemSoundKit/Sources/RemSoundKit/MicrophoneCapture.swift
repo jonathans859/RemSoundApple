@@ -7,19 +7,6 @@ import AVFoundation
 import CoreAudio
 #endif
 
-/// One selectable audio input. On iOS an entry is either an input port (AirPods, wired
-/// headset) or one data source of the built-in mic (bottom, front, back); on macOS it is a
-/// Core Audio input device (built-in mic, interface line-in, virtual devices like Loopback).
-public struct AudioInputDevice: Identifiable, Hashable, Sendable {
-    public let id: String
-    public let name: String
-
-    public init(id: String, name: String) {
-        self.id = id
-        self.name = name
-    }
-}
-
 /// Captures from the selected microphone/input device and delivers 48 kHz interleaved
 /// stereo float to `onSamples` (called on the dedicated drain thread). Sample-rate and
 /// channel conversion happen here, so the send engine only ever sees the wire mix format.
@@ -165,7 +152,10 @@ public final class MicrophoneCapture {
     public func availableInputs() -> [AudioInputDevice] {
 #if os(iOS)
         var result: [AudioInputDevice] = []
-        for port in AVAudioSession.sharedInstance().availableInputs ?? [] {
+        // Headsets are the fixed entry at the end, never their own port: iOS lists them only
+        // while they are allowed, so a port entry would vanish whenever it was not chosen.
+        for port in AVAudioSession.sharedInstance().availableInputs ?? []
+        where port.portType != .bluetoothHFP {
             let sources = port.dataSources ?? []
             if sources.count > 1 {
                 // Built-in mic exposes its positions (bottom, front, back) as data sources.
@@ -178,6 +168,7 @@ public final class MicrophoneCapture {
                 result.append(AudioInputDevice(id: "port|\(port.uid)", name: port.portName))
             }
         }
+        result.append(.bluetoothHeadset)
         return result
 #else
         return Self.coreAudioInputDevices().map { AudioInputDevice(id: "dev|\($0.uid)", name: $0.name) }
@@ -473,11 +464,20 @@ public final class MicrophoneCapture {
 
     private func applyPreferredInputPreStart() {
 #if os(iOS)
-        guard let preferredInputId else { return }
         let session = AVAudioSession.sharedInstance()
-        let parts = preferredInputId.split(separator: "|").map(String.init)
-        guard parts.count >= 2, let port = (session.availableInputs ?? []).first(where: { $0.uid == parts[1] })
-        else { return }
+        let inputs = session.availableInputs ?? []
+        if preferredInputId == AudioInputDevice.bluetoothHeadset.id,
+           let headset = inputs.first(where: { $0.portType == .bluetoothHFP }) {
+            try? session.setPreferredInput(headset)
+            return
+        }
+        let parts = (preferredInputId ?? "").split(separator: "|").map(String.init)
+        guard parts.count >= 2, let port = inputs.first(where: { $0.uid == parts[1] }) else {
+            // System default, or the chosen input is absent. The session remembers the last
+            // preference, so an earlier choice has to be taken back explicitly.
+            if session.preferredInput != nil { try? session.setPreferredInput(nil) }
+            return
+        }
         try? session.setPreferredInput(port)
         if parts.count == 3, parts[0] == "ds",
            let source = (port.dataSources ?? []).first(where: { "\($0.dataSourceID)" == parts[2] }) {

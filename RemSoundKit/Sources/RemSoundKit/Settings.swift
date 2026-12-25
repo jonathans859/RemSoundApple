@@ -191,7 +191,7 @@ public final class ReceiverSettings {
     public var selectedMicrophoneId: String? {
         get {
             let value = defaults.string(forKey: "selectedMicrophoneId")
-            return (value?.isEmpty ?? true) ? nil : value
+            return (value?.isEmpty ?? true) ? nil : AudioInputDevice.currentId(for: value)
         }
         set { defaults.set(newValue ?? "", forKey: "selectedMicrophoneId") }
     }

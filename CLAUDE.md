@@ -581,6 +581,13 @@ doubt read `src/RemSound.Core/` (`RemPacket.cs`, `RemSoundCrypto.cs`, `PeerDisco
     hears periodic clicks from the clock drift (we have no send-side drift compensation)
     while local monitoring is clean, and the receive-side jitter buffer logs underruns and
     trims in the same minute. Diagnose by retesting on built-in speakers.
+    On iOS merely ALLOWING it is enough: with `.allowBluetooth` (HFP) and
+    `.allowBluetoothA2DP` both set, HFP wins, so AirPods went mono with the iPhone's own mic
+    chosen. HFP is therefore allowed only while the picker's fixed "Bluetooth headset" entry
+    (`AudioInputDevice.bluetoothHeadset`, 2026-12-25) is selected; "System default" never
+    uses a headset mic. The entry is fixed because iOS lists such mics only while allowed;
+    old `port|<MAC>-tsco` ids are read as it (`AudioInputDevice.currentId`). The event log's
+    "audio route:" line shows which link is in use. Unverified on hardware.
 14. Row operations vs VoiceOver: `.contextMenu` is NOT reliably exposed to VoiceOver
     (macOS especially), so every row operation must ALSO be an explicit
     `.accessibilityAction(named:)` on the element VoiceOver focuses. `.swipeActions`,

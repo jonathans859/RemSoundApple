@@ -317,8 +317,11 @@ public final class ReceiverController {
             eventLog.event("microphone: \(selectedMicrophoneId ?? "system default")")
             microphone.setPreferredInput(id: selectedMicrophoneId)
             // Live switch: rebuild the capture graph on the new input.
-            if microphone.isRunning {
-                microphone.stop()
+            let wasRunning = microphone.isRunning
+            if wasRunning { microphone.stop() }
+            // Between stop and start: allowing or refusing headset microphones moves the route.
+            allowBluetoothMicrophoneIfChosen()
+            if wasRunning {
                 do {
                     try microphone.start()
                 } catch {
@@ -2109,7 +2112,16 @@ public final class ReceiverController {
         }
     }
 
+    /// A headset's microphone is allowed only while it is the chosen input: allowing it at
+    /// all drops the headset's playback to call quality (`AudioOutput.bluetoothMicrophone`).
+    private func allowBluetoothMicrophoneIfChosen() {
+#if os(iOS)
+        output.setBluetoothMicrophone(selectedMicrophoneId == AudioInputDevice.bluetoothHeadset.id)
+#endif
+    }
+
     private func beginCapture() {
+        allowBluetoothMicrophoneIfChosen()
 #if os(iOS)
         output.setRecordingMode(true)
 #endif

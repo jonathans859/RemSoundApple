@@ -232,10 +232,39 @@ public final class AudioOutput {
     }
 
     /// Whether the session is configured for simultaneous record + playback. Set BEFORE
-    /// microphone capture starts. `.playAndRecord` is only held while sending — it routes
-    /// Bluetooth output through the lower-fidelity bidirectional link, so plain `.playback`
-    /// is restored the moment the mic stops.
+    /// microphone capture starts. `.playAndRecord` is only held while sending; plain
+    /// `.playback` is restored the moment the mic stops.
     private var recordingMode = false
+
+    /// Whether a Bluetooth headset's own microphone may be used while recording — only when
+    /// the user picked it. Merely ALLOWING hands-free (HFP) makes iOS prefer it over A2DP for
+    /// a headset that has both, so allowing it all the time put AirPods into mono call
+    /// quality even with the iPhone's microphone chosen.
+    private var bluetoothMicrophone = false
+
+    /// Set BEFORE `setRecordingMode(true)`, or with capture stopped: it re-routes audio.
+    public func setBluetoothMicrophone(_ allowed: Bool) {
+        guard bluetoothMicrophone != allowed else { return }
+        bluetoothMicrophone = allowed
+        guard isRunning, recordingMode else { return } // applied when recording starts
+        applySessionCategory()
+        if let engine, !engine.isRunning { try? engine.start() }
+    }
+
+    /// The last route logged, so a notification that changed nothing adds no line.
+    private var loggedRoute = ""
+
+    /// Port TYPES only: a headset's name usually contains its owner's, and logs get shared.
+    private func logRouteIfChanged() {
+        let route = AVAudioSession.sharedInstance().currentRoute
+        let inputs = route.inputs.map(\.portType.rawValue).joined(separator: ", ")
+        let outputs = route.outputs.map(\.portType.rawValue).joined(separator: ", ")
+        let text = "audio route: in \(inputs.isEmpty ? "none" : inputs), "
+            + "out \(outputs.isEmpty ? "none" : outputs)"
+        guard text != loggedRoute else { return }
+        loggedRoute = text
+        onDiagnostic?(text)
+    }
 
     public func setRecordingMode(_ active: Bool) {
         guard recordingMode != active else { return }
@@ -254,10 +283,11 @@ public final class AudioOutput {
         // interruption observers below are what bring us back.
         if recordingMode {
             // .defaultToSpeaker: playAndRecord otherwise routes to the earpiece.
-            // .allowBluetooth (HFP) is what makes AirPods microphones usable;
-            // .allowBluetoothA2DP keeps full-quality output when only receiving on them.
-            var options: AVAudioSession.CategoryOptions =
-                [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
+            // .allowBluetoothA2DP keeps a headset playing in stereo while another microphone
+            // records. .allowBluetooth (HFP) is what makes the headset's own microphone
+            // usable, and it beats A2DP when both are set — see `bluetoothMicrophone`.
+            var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothA2DP]
+            if bluetoothMicrophone { options.insert(.allowBluetooth) }
             if !exclusiveAudio { options.insert(.mixWithOthers) }
             try? session.setCategory(.playAndRecord, mode: .default, options: options)
         } else {
@@ -327,6 +357,7 @@ public final class AudioOutput {
         ) { [weak self] _ in
             // Headphones unplugged / AirPods connected etc. The engine usually survives, but
             // if the route change stopped it, kick it back into life.
+            self?.logRouteIfChanged()
             self?.resumeEngine("audio restarted after route change")
         })
 
